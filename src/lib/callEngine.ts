@@ -14,6 +14,7 @@
  *   otro por un canal de datos de la propia llamada (también cifrado).
  */
 
+import { releaseAudio, takeAudio } from "./audioSession";
 import {
   collection,
   doc,
@@ -359,6 +360,7 @@ export class Call {
 
   private async openMedia(video: boolean): Promise<boolean> {
     try {
+      takeAudio(`call:${this.o.callId}`); // audio completo durante la llamada
       let s: MediaStream;
       try {
         s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO, video: video ? videoConstraints(this.facing) : false });
@@ -368,6 +370,7 @@ export class Call {
       }
       if (this.ended) {
         s.getTracks().forEach((t) => t.stop());
+        releaseAudio(`call:${this.o.callId}`);
         return false;
       }
       this.tracks.audio = s.getAudioTracks()[0] ?? null;
@@ -662,6 +665,7 @@ export class Call {
     window.setTimeout(() => pc?.close(), 150);
     this.tracks.audio?.stop();
     this.tracks.video?.stop();
+    releaseAudio(`call:${this.o.callId}`);
     void this.wake?.release().catch(() => undefined);
     this.emit({ phase: "ended", endReason: reason, localStream: null, remoteStream: null });
     if (cleanup) {

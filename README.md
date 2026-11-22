@@ -220,6 +220,20 @@ Firebase y los papeles quedan igual.
   con el ícono de la app. Si fue solo un toque se quita al soltar; si abriste
   el selector y regresas a la misma app, se quita al tocar la pantalla. En
   Configuración hay un diagnóstico con los últimos eventos.
+- **0.8.3 · Chats más rápidos**: al abrir un chat se piden los últimos 60
+  mensajes (antes 200; "Cargar mensajes anteriores" trae 60 más). Los 30 más
+  recientes se descifran y pintan primero y el resto llega por tandas sin
+  congelar la pantalla; al llegar mensajes anteriores por arriba no se mueve lo
+  que estás viendo. Si una actualización no cambia nada (por ejemplo, el paso
+  de caché a servidor) la lista no se vuelve a dibujar. El cifrado, las reglas
+  y las llaves no cambian.
+- **0.8.4 · La música sigue sonando**: en el iPhone, el audio de la página
+  (tono de mensajes y de llamadas) pausaba Spotify o Apple Music al entrar.
+  Ahora se pide en modo "ambient" (se mezcla con la música y respeta el
+  interruptor de silencio) y se duerme mientras no suena nada
+  (`src/lib/audioSession.ts`, `src/lib/sound.ts`). Las llamadas, grabar una
+  nota de voz y escuchar notas de voz o videos piden el audio completo
+  mientras duran, como antes, y al terminar se vuelve a mezclar.
 
 ## Llamadas
 

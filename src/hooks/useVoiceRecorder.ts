@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { releaseAudio, takeAudio } from "@/lib/audioSession";
 
 export const MAX_VOICE_SECONDS = 300;
 
@@ -54,6 +55,7 @@ export function useVoiceRecorder(onRecorded: (recording: Recording) => void) {
   const release = () => {
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    releaseAudio("grabar");
     if (tick.current) window.clearInterval(tick.current);
     tick.current = null;
   };
@@ -71,9 +73,11 @@ export function useVoiceRecorder(onRecorded: (recording: Recording) => void) {
       setError("Este navegador no permite grabar audio.");
       return;
     }
+    takeAudio("grabar");
     try {
       stream.current = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
+      releaseAudio("grabar");
       setError("No se pudo usar el micrófono. Revisa el permiso del navegador para este sitio.");
       return;
     }

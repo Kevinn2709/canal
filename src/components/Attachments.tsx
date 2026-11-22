@@ -9,11 +9,12 @@
  * - Otros archivos: tarjeta con nombre, tamaño y botón de descarga.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FileInfo } from "@/lib/chats";
 import { isAudio, isVideo } from "@/lib/chats";
 import { downloadFile, formatSize, getFileUrl, type FileStore } from "@/lib/files";
 import { getFirebase } from "@/lib/firebase";
+import { releaseAudio, takeAudio } from "@/lib/audioSession";
 import { CloseIcon, DownloadIcon, FileIcon, PlayIcon } from "./Icons";
 
 const MAX_IMAGE_WIDTH = 280;
@@ -162,21 +163,32 @@ export function MediaAttachment({ file, store }: { file: FileInfo; store: FileSt
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
 
+  // Mientras suena el video o audio: audio completo (después vuelve a mezclarse con la música).
+  const owner = `adjunto:${useId()}`;
+  useEffect(() => () => releaseAudio(owner), [owner]);
+  const media = {
+    onPlay: () => takeAudio(owner),
+    onPause: () => releaseAudio(owner),
+    onEnded: () => releaseAudio(owner),
+  };
+
   const load = async () => {
     setState("loading");
     try {
+      if (isVideo(file) || isAudio(file)) takeAudio(owner); // empieza a sonar al abrirlo (autoPlay)
       setUrl(await getFileUrl(getFirebase().db, store, file));
       setState("idle");
     } catch {
+      releaseAudio(owner);
       setState("error");
     }
   };
 
   if (url && isVideo(file)) {
-    return <video src={url} controls autoPlay playsInline className="max-h-80 w-72 max-w-full rounded-xl bg-black" />;
+    return <video src={url} controls autoPlay playsInline {...media} className="max-h-80 w-72 max-w-full rounded-xl bg-black" />;
   }
   if (url && isAudio(file)) {
-    return <audio src={url} controls autoPlay className="w-64 max-w-full" />;
+    return <audio src={url} controls autoPlay {...media} className="w-64 max-w-full" />;
   }
 
   return (

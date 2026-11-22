@@ -8,10 +8,11 @@
  * ofrece descargarlo.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatDuration, type FileInfo } from "@/lib/chats";
 import { downloadFile, getFileUrl, type FileStore } from "@/lib/files";
 import { getFirebase } from "@/lib/firebase";
+import { releaseAudio, takeAudio } from "@/lib/audioSession";
 import { DownloadIcon, PauseIcon, PlayIcon } from "./Icons";
 
 export function VoiceNote({
@@ -32,6 +33,9 @@ export function VoiceNote({
   const [current, setCurrent] = useState(0);
   const [playable, setPlayable] = useState(true);
   const wantPlay = useRef(false);
+  // Mientras suena, audio completo (pausa la música, como al escuchar un audio en otras apps).
+  const owner = `nota:${useId()}`;
+  useEffect(() => () => releaseAudio(owner), [owner]);
 
   useEffect(() => {
     setPlayable(document.createElement("audio").canPlayType(file.mime) !== "");
@@ -42,9 +46,13 @@ export function VoiceNote({
     const audio = audioRef.current;
     if (url && audio && wantPlay.current) {
       wantPlay.current = false;
-      audio.play().catch(() => setState("error"));
+      takeAudio(owner);
+      audio.play().catch(() => {
+        releaseAudio(owner);
+        setState("error");
+      });
     }
-  }, [url]);
+  }, [url, owner]);
 
   const toggle = async () => {
     const audio = audioRef.current;
@@ -54,7 +62,11 @@ export function VoiceNote({
       return;
     }
     if (url) {
-      audio.play().catch(() => setState("error"));
+      takeAudio(owner);
+      audio.play().catch(() => {
+        releaseAudio(owner);
+        setState("error");
+      });
       return;
     }
     setState("loading");
@@ -126,11 +138,18 @@ export function VoiceNote({
         ref={audioRef}
         src={url ?? undefined}
         preload="none"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={() => {
+          takeAudio(owner);
+          setPlaying(true);
+        }}
+        onPause={() => {
+          setPlaying(false);
+          releaseAudio(owner);
+        }}
         onEnded={() => {
           setPlaying(false);
           setCurrent(0);
+          releaseAudio(owner);
         }}
         onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
         className="hidden"

@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { isVideo, type FileInfo } from "@/lib/chats";
 import { getFileBlobNoCache, type FileStore } from "@/lib/files";
 import { getFirebase } from "@/lib/firebase";
+import { releaseAudio, takeAudio } from "@/lib/audioSession";
 import { CloseIcon, OnceIcon } from "./Icons";
 
 export function ViewOnceCard({
@@ -103,6 +104,14 @@ export function ViewOnceViewer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // Video abierto: audio completo mientras esté en pantalla.
+  const video = !!url && isVideo(file);
+  useEffect(() => {
+    if (!video) return;
+    takeAudio("una-vista");
+    return () => releaseAudio("una-vista");
+  }, [video]);
 
   const block = (e: { preventDefault(): void }) => e.preventDefault();
 
