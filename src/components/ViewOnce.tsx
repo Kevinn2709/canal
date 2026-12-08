@@ -11,6 +11,7 @@
  *   impedir capturas de pantalla.
  */
 
+import { useBackToClose } from "@/lib/backClose";
 import { useEffect, useRef, useState } from "react";
 import { isVideo, type FileInfo } from "@/lib/chats";
 import { getFileBlobNoCache, type FileStore } from "@/lib/files";
@@ -70,6 +71,7 @@ export function ViewOnceViewer({
   const shown = useRef(false);
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
+  const close = useBackToClose(onClose);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,11 +101,11 @@ export function ViewOnceViewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [close]);
 
   // Video abierto: audio completo mientras esté en pantalla.
   const video = !!url && isVideo(file);
@@ -122,7 +124,7 @@ export function ViewOnceViewer({
           <OnceIcon className="h-5 w-5 text-sky-500" />
           Se ve una sola vez
         </span>
-        <button type="button" onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label="Cerrar">
+        <button type="button" onClick={close} className="rounded-full p-2 hover:bg-white/10" aria-label="Cerrar">
           <CloseIcon />
         </button>
       </div>

@@ -15,6 +15,7 @@ import { isAudio, isVideo } from "@/lib/chats";
 import { downloadFile, formatSize, getFileUrl, type FileStore } from "@/lib/files";
 import { getFirebase } from "@/lib/firebase";
 import { releaseAudio, takeAudio } from "@/lib/audioSession";
+import { useBackToClose } from "@/lib/backClose";
 import { CloseIcon, DownloadIcon, FileIcon, PlayIcon } from "./Icons";
 
 const MAX_IMAGE_WIDTH = 280;
@@ -227,16 +228,17 @@ export function Lightbox({
   store: FileStore;
   onClose: () => void;
 }) {
+  const close = useBackToClose(onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [close]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/95" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex flex-col bg-black/95" onClick={close}>
       <div
         className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] text-neutral-200"
         onClick={(e) => e.stopPropagation()}
@@ -251,7 +253,7 @@ export function Lightbox({
           >
             <DownloadIcon />
           </button>
-          <button type="button" onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label="Cerrar">
+          <button type="button" onClick={close} className="rounded-full p-2 hover:bg-white/10" aria-label="Cerrar">
             <CloseIcon />
           </button>
         </div>
