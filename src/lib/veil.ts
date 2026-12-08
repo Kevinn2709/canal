@@ -28,7 +28,31 @@ export interface VeilEvent {
   e: string;
 }
 
+// Mientras el sistema muestra su ventana de Face ID, la web pierde el foco un
+// momento: no es salir de la app, así que no se tapa.
+let paused = 0;
+
+/** Pausa el velo (p. ej. durante Face ID). Devuelve la función que lo reanuda. */
+export function pauseVeil(): () => void {
+  paused++;
+  hideVeil("pausa: ventana del sistema");
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    // Un momento más: los eventos de foco llegan justo después de cerrarse.
+    window.setTimeout(() => {
+      paused = Math.max(0, paused - 1);
+      if (paused === 0) hideVeil("pausa terminada");
+    }, 900);
+  };
+}
+
 export function showVeil(reason?: string): void {
+  if (paused > 0) {
+    if (reason) logVeil(`${reason} (ignorado: ventana del sistema)`);
+    return;
+  }
   const el = typeof document !== "undefined" ? document.getElementById(VEIL_ID) : null;
   if (el && el.dataset.enabled !== "0") el.dataset.on = "1";
   if (reason) logVeil(reason);

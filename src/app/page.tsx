@@ -43,6 +43,9 @@ import type { Session } from "@/lib/session";
 import { restoreSession } from "@/lib/restore";
 import { getLinked, onLinkedChange, type LinkedAccount } from "@/lib/linked";
 import { monitorHint, rememberMonitor } from "@/lib/vista";
+import { bootDone, bootMark } from "@/lib/boot";
+import { biometricSupported, enrollBiometric, hasBiometric, removeBiometric, verifyBiometric, type BioResult } from "@/lib/biometric";
+import { AccesoRapido, type AccesoState } from "@/components/AccesoRapido";
 import { ChatWidget } from "@/components/ChatWidget";
 import { LandingMantenimiento } from "@/components/LandingMantenimiento";
 import { MonitorDominios, MonitorSkeleton } from "@/components/MonitorDominios";
@@ -98,6 +101,11 @@ export default function Page() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  // Ya se intentó abrir la sesión recordada (evita un cuadro de la landing
+  // entre "hay usuario" y "empezó a abrirse la sesión").
+  const [restoreTried, setRestoreTried] = useState(false);
+  const [acceso, setAcceso] = useState<AccesoState>(null);
+  const [accesoBusy, setAccesoBusy] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [authClosing, setAuthClosing] = useState(false);
   const [widgetOpen, setWidgetOpen] = useState(false);
@@ -111,6 +119,7 @@ export default function Page() {
   // Al abrir: si viene de tocar una notificación (#c=…), se recuerda el chat.
   // La URL queda limpia (sin chat abierto ni marcas de una visita anterior).
   useEffect(() => {
+    bootMark("página lista");
     setHint(monitorHint());
     const m = window.location.hash.match(CHAT_HASH);
     if (m) pendingChat.current = m[1];
@@ -137,6 +146,7 @@ export default function Page() {
       const uid = u ? u.uid : null;
       if (uid !== currentUid.current) {
         currentUid.current = uid;
+        setRestoreTried(false);
         setSession(null);
         setView("monitor");
         setWidgetOpen(false);
@@ -146,6 +156,8 @@ export default function Page() {
         rememberMonitor(false);
         setHint(false);
       }
+      if (u) bootMark("sesión de Firebase");
+      else bootDone("sin sesión");
       setUser(u);
       setReady(true);
     });
@@ -159,9 +171,13 @@ export default function Page() {
     void restoreSession(user)
       .then((s) => {
         if (!cancelled && s) setSession(s);
+        bootDone(s ? "lista" : "sin sesión recordada");
       })
       .finally(() => {
-        if (!cancelled) setRestoring(false);
+        if (!cancelled) {
+          setRestoring(false);
+          setRestoreTried(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -205,10 +221,16 @@ export default function Page() {
     setHint(founderView);
   }, [session, founderView]);
 
+  // Un fundador (este equipo lo era la última vez): la consola se descarga
+  // desde ya, mientras se abre la sesión, para que `root` abra al instante.
+  useEffect(() => {
+    if (hint) void loadConsola();
+  }, [hint]);
+
   // Precarga en segundo plano de lo que se va a usar después.
   useEffect(() => {
     if (!ready) return;
-    if (founderView) return whenIdle(() => void loadConsola());
+    if (founderView) return whenIdle(() => void Promise.all([loadConsola(), biometricSupported()]));
     if (session) return whenIdle(() => void loadApp());
     if (!user) return whenIdle(() => void loadLogin());
     return whenIdle(() => void Promise.all([loadUnlock(), loadWaiting()]));
@@ -234,6 +256,55 @@ export default function Page() {
   }, []);
 
   const exitConsole = useCallback(() => setView("monitor"), []);
+
+  // ---------- Acceso rápido: tres toques en "Latencia media" + Face ID ----------
+  const verifyAndEnter = useCallback(async () => {
+    if (!user) return;
+    setAccesoBusy(true);
+    let r: BioResult;
+    try {
+      r = await verifyBiometric(user.uid);
+    } finally {
+      setAccesoBusy(false);
+    }
+    if (r === "ok") {
+      setAcceso(null);
+      enterConsole();
+    } else if (r === "unsupported") setAcceso({ kind: "unsupported" });
+    else if (r === "failed") setAcceso({ kind: "error" });
+    // "cancelled": la persona cerró Face ID; no se hace nada.
+  }, [user, enterConsole]);
+
+  const quickEnter = useCallback(() => {
+    if (!user) return;
+    if (!hasBiometric(user.uid)) {
+      setAcceso({ kind: "setup" });
+      return;
+    }
+    void verifyAndEnter(); // directo, dentro del toque (el navegador lo exige)
+  }, [user, verifyAndEnter]);
+
+  const enrollAndEnter = useCallback(async () => {
+    if (!user) return;
+    setAccesoBusy(true);
+    let r: BioResult;
+    try {
+      r = await enrollBiometric(user.uid);
+    } finally {
+      setAccesoBusy(false);
+    }
+    if (r === "ok") {
+      // Al crear la llave ya se verificó a la persona: se entra directo.
+      setAcceso(null);
+      enterConsole();
+    } else if (r === "unsupported") setAcceso({ kind: "unsupported" });
+    else if (r === "failed") setAcceso({ kind: "error" });
+  }, [user, enterConsole]);
+
+  const resetAcceso = useCallback(() => {
+    removeBiometric();
+    setAcceso({ kind: "setup" });
+  }, []);
   const openWidget = useCallback(() => setWidgetOpen(true), []);
 
   if (!ready) return <Boot />;
@@ -259,8 +330,16 @@ export default function Page() {
         {view === "consola" ? (
           <ConsolaFundador user={user} session={session} onSession={setSession} onExit={exitConsole} />
         ) : (
-          <MonitorDominios user={user} onRoot={enterConsole} />
+          <MonitorDominios user={user} onRoot={enterConsole} onQuickEnter={quickEnter} />
         )}
+        <AccesoRapido
+          state={view === "monitor" ? acceso : null}
+          busy={accesoBusy}
+          onClose={() => setAcceso(null)}
+          onEnroll={() => void enrollAndEnter()}
+          onRetry={() => void verifyAndEnter()}
+          onReset={resetAcceso}
+        />
         {view === "monitor" && linked && (
           <ChatWidget mode="linked" raised open={widgetOpen} onOpenChange={setWidgetOpen} linkedName={linked.name} />
         )}
@@ -271,11 +350,28 @@ export default function Page() {
 
   // Un fundador con la sesión recordada: el esqueleto del monitor mientras
   // se abre su sesión (en lugar de la landing).
-  if (user && !session && restoring && hint) return <MonitorSkeleton />;
+  // Ya se puede usar: `root` o el triple toque piden la consola y esta se
+  // abre en cuanto la sesión esté lista; los dominios se consultan después.
+  if (user && !session && (restoring || !restoreTried) && hint) {
+    if (view === "consola") return <ChatListSkeleton />;
+    return (
+      <>
+        <MonitorDominios user={user} paused onRoot={enterConsole} onQuickEnter={quickEnter} />
+        <AccesoRapido
+          state={acceso}
+          busy={accesoBusy}
+          onClose={() => setAcceso(null)}
+          onEnroll={() => void enrollAndEnter()}
+          onRetry={() => void verifyAndEnter()}
+          onReset={resetAcceso}
+        />
+      </>
+    );
+  }
 
   // ---------- Landing: visitantes, miembros y admins ----------
   const widgetMode = !user ? "inactive" : !session ? "locked" : "own";
-  const authLabel = !user ? "Iniciar sesión" : !session && !restoring ? "Continuar" : null;
+  const authLabel = !user ? "Iniciar sesión" : !session && restoreTried && !restoring ? "Continuar" : null;
 
   return (
     <>

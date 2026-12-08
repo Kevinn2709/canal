@@ -72,7 +72,8 @@ import {
   type PreparedFile,
 } from "@/lib/files";
 import { REACTION_EMOJIS, setReaction, type Reaction } from "@/lib/reactions";
-import { clearChat, deleteFileChunks, deleteMessage, setStar, type StoredMessage } from "@/lib/messages";
+import { clearChat, deleteFileChunks, deleteMessage, pruneChat, setStar, type StoredMessage } from "@/lib/messages";
+import { getKeepLast, markPruned, recordPrune, shouldPrune } from "@/lib/retention";
 import { markOpened, wasOpenedHere } from "@/lib/viewonce";
 import { createTask, MAX_TASK_LENGTH, type Task } from "@/lib/tasks";
 import { notifyChat } from "@/lib/push";
@@ -796,6 +797,29 @@ function ChatRoom({
       setClearing(null);
     }
   };
+
+  // Límite de mensajes: si el chat pasa de lo que se conserva, se borran los
+  // más viejos (menos los destacados). Solo fundadores y administradores, y a
+  // lo más una vez cada 6 h por chat.
+  useEffect(() => {
+    if (!ws.admin || !loaded || error) return;
+    const keep = getKeepLast();
+    if (keep <= 0 || !shouldPrune(chat.id)) return;
+    markPruned(chat.id);
+    let alive = true;
+    void pruneChat(getFirebase().db, chat, cryptoKey, keep)
+      .then((n) => {
+        if (n > 0) {
+          recordPrune(n);
+          if (alive) showNotice(`Se borraron ${n} ${n === 1 ? "mensaje antiguo" : "mensajes antiguos"} (se conservan los últimos ${keep} y los destacados).`);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.id, ws.admin, loaded, error]);
 
   const taskFromMessage = (m: ChatMessage) => {
     const text =

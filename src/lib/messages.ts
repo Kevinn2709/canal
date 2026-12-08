@@ -15,11 +15,19 @@
 import {
   collection,
   doc,
+  endBefore,
+  getCountFromServer,
   getDocs,
+  limit,
+  orderBy,
   query,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
   type DocumentData,
   type DocumentReference,
   type Firestore,
@@ -160,6 +168,68 @@ export async function clearChat(
   const sealed = await previewFor(key, chat.id, last, myUid);
   await updateDoc(doc(db, "chats", chat.id), { lastIv: sealed.iv, lastCt: sealed.ct });
   return { deleted: drop.length, kept: kept.length };
+}
+
+/** Con cuántos mensajes de más se empieza a borrar (no se borra de uno en uno). */
+const PRUNE_SLACK = 25;
+/** Páginas de borrado por revisión (100 mensajes cada una). */
+const PRUNE_PAGES = 10;
+
+/**
+ * Límite de mensajes: conserva los `keep` más recientes de un chat y borra los
+ * anteriores, con sus reacciones y archivos, salvo los destacados (nunca se
+ * borran). No hace nada hasta que sobren más de PRUNE_SLACK. Devuelve cuántos
+ * borró. Solo la puede ejecutar un fundador o administrador (reglas).
+ */
+export async function pruneChat(db: Firestore, chat: ChatRef, key: CryptoKey, keep: number): Promise<number> {
+  if (keep <= 0) return 0;
+  const coll = messagesCollection(db, chat.id);
+  const total = (await getCountFromServer(coll)).data().count;
+  if (total <= keep + PRUNE_SLACK) return 0;
+
+  // El mensaje más viejo de los que se conservan.
+  const newest = await getDocs(query(coll, orderBy("createdAt", "desc"), limit(keep)));
+  if (newest.size < keep) return 0;
+  const cutoff = newest.docs[newest.size - 1];
+
+  let deleted = 0;
+  let last: QueryDocumentSnapshot | null = null;
+  for (let page = 0; page < PRUNE_PAGES; page++) {
+    const pageQuery: Query = last
+      ? query(coll, orderBy("createdAt", "asc"), startAfter(last), endBefore(cutoff), limit(BATCH))
+      : query(coll, orderBy("createdAt", "asc"), endBefore(cutoff), limit(BATCH));
+    const snap: QuerySnapshot = await getDocs(pageQuery);
+    if (snap.empty) break;
+    last = snap.docs[snap.docs.length - 1];
+
+    const ids: string[] = [];
+    const refs: DocumentReference[] = [];
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (data.star === true) continue; // los destacados se quedan
+      ids.push(d.id);
+      refs.push(messageRef(db, chat.id, d.id));
+      for (const f of filesOf(await decryptMessage(key, chat.id, data))) refs.push(...chatFileChunks(db, chat, f));
+    }
+    // Reacciones y "abierto una vez" de los mensajes que se van.
+    for (let i = 0; i < ids.length; i += 30) {
+      const part = ids.slice(i, i + 30);
+      const [reactions, opened] = await Promise.all([
+        getDocs(query(collection(db, "chats", chat.id, "reactions"), where("msg", "in", part))).catch(() => null),
+        getDocs(query(collection(db, "chats", chat.id, "opened"), where("msg", "in", part))).catch(() => null),
+      ]);
+      for (const r of reactions?.docs ?? []) refs.push(doc(db, "chats", chat.id, "reactions", r.id));
+      for (const o of opened?.docs ?? []) refs.push(doc(db, "chats", chat.id, "opened", o.id));
+    }
+    for (let i = 0; i < refs.length; i += BATCH) {
+      const batch = writeBatch(db);
+      for (const ref of refs.slice(i, i + BATCH)) batch.delete(ref);
+      await batch.commit();
+    }
+    deleted += ids.length;
+    if (snap.size < BATCH) break;
+  }
+  return deleted;
 }
 
 /** Borra los trozos cifrados de un archivo (el mensaje se queda). */

@@ -234,6 +234,24 @@ Firebase y los papeles quedan igual.
   (`src/lib/audioSession.ts`, `src/lib/sound.ts`). Las llamadas, grabar una
   nota de voz y escuchar notas de voz o videos piden el audio completo
   mientras duran, como antes, y al terminar se vuelve a mezclar.
+- **0.9.2 · Acceso rápido, límite de mensajes y arranque más rápido** (primero
+  en pruebas):
+  - *Acceso rápido con Face ID*: tres toques seguidos en la tarjeta «Latencia
+    media» del monitor abren la consola, pidiendo Face ID (WebAuthn, local:
+    se comprueba la firma, el origen y que se verificó a la persona). La
+    primera vez se activa en ese dispositivo. Escribir `root` en el buscador
+    sigue entrando sin Face ID. Configuración → «Acceso rápido con Face ID»
+    permite quitarlo. Durante Face ID el velo de privacidad se pausa.
+  - *Límite de mensajes*: por defecto se conservan los últimos 200 por chat
+    (Configuración: Todos / 100 / 150 / 200 / 300, por dispositivo). Los
+    anteriores se borran solos con sus reacciones y archivos, salvo los
+    destacados. Lo hace un fundador o administrador al abrir el chat, a lo
+    más cada 6 h por chat, y solo cuando sobran más de 25. No cambia reglas.
+  - *Arranque*: el paquete de llaves y el papel (reglas) se piden a la vez;
+    Firestore detecta solo si debe usar «long polling» (evita esperas de ~10 s
+    en la primera lectura); la consola se descarga desde el inicio en equipos
+    de fundador; sin parpadeo de la landing al abrir. Configuración → «Ver
+    tiempos de arranque» muestra cuánto tarda cada paso.
 
 ## Llamadas
 

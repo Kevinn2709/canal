@@ -45,6 +45,7 @@ import { generateVapidKeys } from "@/lib/webpush";
 import { APP_VERSION } from "@/lib/version";
 import { isLinkedScope } from "@/lib/scope";
 import { VeloDiagnostico } from "./VeloDiagnostico";
+import { AccesoFaceId, ConservarMensajes } from "./AjustesLocales";
 import type { Profile } from "@/lib/members";
 import type { Workspace } from "@/hooks/useWorkspace";
 import { PersonAvatar } from "./Avatar";
@@ -643,6 +644,8 @@ export function Settings({
               />
             )}
             {!linked && settings.cover && <VeloDiagnostico />}
+            {!linked && ws.admin && <ConservarMensajes />}
+            {!linked && session.founder && <AccesoFaceId uid={user.uid} />}
             <Toggle
               label="Mantener el teclado abierto al enviar"
               hint="Después de enviar, puedes escribir el siguiente mensaje sin volver a tocar la caja de texto."

@@ -166,17 +166,19 @@ export async function probeLegacy(db: Firestore): Promise<{ founder: boolean; me
  * necesita existir: basta con que las reglas dejen leerlo.
  */
 export async function probeRole(db: Firestore): Promise<Role & { meta: LegacyMeta | null }> {
-  const legacy = await probeLegacy(db);
-  let admin = legacy.founder;
-  if (!admin) {
+  // Las dos lecturas van a la vez (antes una esperaba a la otra). El resultado
+  // es el mismo: lo deciden las reglas de Firestore, no esta función.
+  const readAdmin = async (): Promise<boolean> => {
     try {
       await getDoc(doc(db, "meta", "admin"));
-      admin = true;
+      return true;
     } catch (err) {
       if (errorCode(err) !== "permission-denied") throw err;
+      return false;
     }
-  }
-  return { founder: legacy.founder, admin, meta: legacy.meta };
+  };
+  const [legacy, adminReadable] = await Promise.all([probeLegacy(db), readAdmin()]);
+  return { founder: legacy.founder, admin: legacy.founder || adminReadable, meta: legacy.meta };
 }
 
 export function roleOf(session: Session): Role {
